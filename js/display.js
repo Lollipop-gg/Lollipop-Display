@@ -384,12 +384,33 @@ var lollipop = {
   field_buttonlink: function(field,classes){
     var text = field.title || field.name || 'Link';
 
+    // Optional per-section options (section.design, set from the builder's gear):
+    // the link's picked icon inside its button, and where the content sits.
+    // Both absent = the original markup, unchanged.
+    var iconHtml = '';
+    if (field.btn_icons === true && field.icon) {
+      // The picker stores brand-tinted icons (text-blue-800, text-red-700...). On a
+      // button the icon should wear the button's own text colour, so drop colour
+      // utilities (keep size ones like text-xl) and opacity.
+      var iconClasses = String(field.icon).split(/\s+/).filter(function(c){
+        return c && !/^text-(?:black|white|[a-z]+-\d{2,3})$/.test(c) && !/^opacity-/.test(c);
+      }).join(' ');
+      // ict-brands icons are logo PNGs (2.25rem by default), not font glyphs: shrink
+      // them to icon size and keep their own colours. Font icons follow the text colour.
+      var isLogo = /(^|\s)ict-brands(\s|$)/.test(iconClasses);
+      var iconStyle = isLogo
+        ? 'width:1.3em;height:1.3em;vertical-align:-.3em;margin-right:.5rem;border-radius:.25rem'
+        : 'font-size:1.15em;margin-right:.5rem;vertical-align:-.1em';
+      iconHtml = `<i class="`+ lollipop.escapeAttr(iconClasses) +`" style="`+ iconStyle +`"></i>`;
+    }
+    var alignStyle = (field.btn_align === 'left' || field.btn_align === 'right') ? ` text-align:`+field.btn_align+`;` : '';
+
     return `<a target="_blank"
                href="`+ lollipop.escapeAttr(field.value) +`"
                `+ lollipop.analyticsAttrs('button_click', field) +`
-               style="background-color:`+field.buttoncolor+`; color:`+field.textcolor+` "
+               style="background-color:`+field.buttoncolor+`; color:`+field.textcolor+`;`+alignStyle+`"
                class="`+ classes+` inline-block w-full mb-2 bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-xl text-center items-center">
-      <span>`+text+`</span>
+      `+iconHtml+`<span>`+text+`</span>
       </a>`;
   },
 
@@ -755,6 +776,11 @@ var lollipop = {
     var buttoncolor = '#f7f7f7';
     var textcolor = '#222222';
 
+    // Per-section options from the builder's gear (section.design). Absent keys
+    // keep the original output: no icons on buttons, everything centred.
+    var design = section.design || {};
+    var align = (design.align === 'left' || design.align === 'right') ? design.align : 'center';
+
     section.fields.forEach(function(field){
       if (field.method == 'icons'){
         if (field.value == true) {
@@ -768,6 +794,8 @@ var lollipop = {
         if(icons == false){
           field['buttoncolor'] = buttoncolor;
           field['textcolor'] = textcolor;
+          field['btn_icons'] = design.btn_icons === true;
+          field['btn_align'] = align;
           iconhtml += lollipop['field_buttonlink'](field, field.class);
         }else{
           iconhtml += lollipop['field_iconlink'](field, field.icon);
@@ -780,7 +808,12 @@ var lollipop = {
       layout = 'flex text-4xl gap-2';
     }
 
-    var html = `<div class=" `+classes+` `+layout+` px-4 mb-6 links text-center items-center justify-center social">`;
+    // Icon rows align as a row; button content aligns inside each button (above).
+    var rowStyle = '';
+    if (icons == true && align !== 'center') {
+      rowStyle = ` style="justify-content:`+(align === 'left' ? 'flex-start' : 'flex-end')+`;text-align:`+align+`"`;
+    }
+    var html = `<div class=" `+classes+` `+layout+` px-4 mb-6 links text-center items-center justify-center social"`+rowStyle+`>`;
     html += iconhtml;
     html += `</div>`;
     return html;
@@ -1373,6 +1406,76 @@ var lollipop = {
     }
   },
 
+  // Optional section spacing from the builder's gear: section.design.pt / .pb (px),
+  // falling back to Global Settings' design.pt / .pb. Neither set => the section's
+  // HTML comes back untouched, so existing profiles render exactly as before.
+  // A set value REPLACES the section's built-in margin on that side (see
+  // .sec-pad-t / .sec-pad-b in style_display.css) rather than stacking on it.
+  _spacePx: function(v){
+    var n = parseInt(v, 10);
+    return (isFinite(n) && n >= 0) ? Math.min(n, 200) : null;
+  },
+  // Only plain hex colours reach inline CSS; anything else in a config is ignored.
+  _hexColor: function(v){
+    return /^#[0-9a-fA-F]{3,8}$/.test(String(v == null ? '' : v)) ? String(v) : null;
+  },
+  // Per-section presentation from the builder's gear (section.design):
+  //   pt / pb         space above / below (px); Global Settings' design is the default
+  //   bg              section background colour
+  //   headColor, headFont   the section's title(s)
+  //   textColor, bodyFont   the section's body text
+  // Fonts are keys of fontFamily() (unknown keys are ignored). Nothing set => the
+  // section's HTML comes back untouched, so existing profiles render exactly as before.
+  // A set space value REPLACES the built-in margin on that side (.sec-pad-t/-b in
+  // style_display.css) rather than stacking on it. Colours/fonts are applied through
+  // classes + CSS variables with !important rules, because the section builders write
+  // their own inline colours/fonts (global heading + body) that a wrapper can't inherit past.
+  wrapSection: function(html, section, globalDesign){
+    if (!html || section.type === 'header' ||
+        section.id === 'section_global_settings' || section.id === 'section_footer') {
+      return html;
+    }
+    var d = section.design || {};
+    var g = globalDesign || {};
+    var pt = lollipop._spacePx(d.pt != null ? d.pt : g.pt);
+    var pb = lollipop._spacePx(d.pb != null ? d.pb : g.pb);
+    var bg        = lollipop._hexColor(d.bg);
+    var headColor = lollipop._hexColor(d.headColor);
+    var textColor = lollipop._hexColor(d.textColor);
+    var headFont  = d.headFont ? lollipop.fontFamily(d.headFont) : '';
+    var bodyFont  = d.bodyFont ? lollipop.fontFamily(d.bodyFont) : '';
+    if (pt === null && pb === null && !bg && !headColor && !textColor && !headFont && !bodyFont) return html;
+
+    var cls = ['sec-pad', 'sec-pad-t'];
+    // A space-above value the user actually chose (own or Global's). For the first
+    // section it also replaces the username's built-in margin (see displayLink).
+    if (pt !== null) cls.push('sec-gap-top');
+    var style = '';
+    if (bg) {
+      // A coloured band: on a side left on Auto it gets 24px inside and 16px outside.
+      // Once a side is set, the value is the padding inside the band and the outside
+      // gap goes, so None..96px is fully in the user's hands.
+      if (pt === null) { pt = 24; style += 'margin-top:16px;'; }
+      if (pb === null) { pb = 24; style += 'margin-bottom:16px;'; }
+      cls.push('sec-bg');
+      style += 'background-color:' + bg + ';';
+    }
+    if (pt !== null) style += 'padding-top:' + pt + 'px;';
+    if (pb !== null) { style += 'padding-bottom:' + pb + 'px;'; cls.push('sec-pad-b'); }
+    if (textColor) { style += 'color:' + textColor + ';--sec-text:' + textColor + ';'; cls.push('sec-c-text'); }
+    if (headColor) { style += '--sec-head:' + headColor + ';'; cls.push('sec-c-head'); }
+    if (headFont)  { style += '--sec-head-font:' + headFont + ';'; cls.push('sec-f-head'); }
+    if (bodyFont)  { style += '--sec-body-font:' + bodyFont + ';'; cls.push('sec-f-body'); }
+
+    // An untitled section still emits an empty <h3> (with its own margin, and it would
+    // be the "first child" the margin reset targets). Nothing to show: drop it.
+    html = html.replace(/<h3\b[^>]*>\s*<\/h3>/gi, '');
+    // Leading margins are incidental (a title's top margin), so they are always reset
+    // inside a wrapped section; trailing margins are the built-in spacing and are only
+    // replaced when a bottom value is actually set (or a background makes it one).
+    return '<div class="' + cls.join(' ') + '" style="' + style + '">' + html + '</div>';
+  },
+
   displayLink: function(col){
     const collectionCard = document.createElement('div');
     collectionCard.classList.add('card');
@@ -1390,13 +1493,27 @@ var lollipop = {
 
     const groupContainer = document.getElementById('wrapper');
 
+    // Global Settings can carry a default section spacing (design.pt / design.pb).
+    var globalDesign = (col.section[0] && col.section[0].design) || {};
+
     col.section.forEach(function(section, index){
       try{
-        collectionCard.innerHTML += lollipop['build_'+section.type](section, section.class);
+        collectionCard.innerHTML += lollipop.wrapSection(
+          lollipop['build_'+section.type](section, section.class), section, globalDesign
+        );
       }catch{console.log("ERROR in section build ", section)}
     });
 
     groupContainer.appendChild(collectionCard);
+
+    // The username carries its own bottom margin (16px) above the first section. When
+    // that section's space above is set, the value replaces it, so the gap under the
+    // name follows the same slider as every other gap.
+    var nameEl = collectionCard.querySelector('h3.nft-collection');
+    var firstAfterName = nameEl && nameEl.nextElementSibling;
+    if (firstAfterName && firstAfterName.classList.contains('sec-gap-top')) {
+      nameEl.style.marginBottom = '0';
+    }
 
     // Body font lives on global settings fields[2].font — applied to the card only.
     var fontClasses = ['indie','lato','lobster','specialelite','fredericka'];

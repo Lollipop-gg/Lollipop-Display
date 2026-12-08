@@ -1068,3 +1068,22 @@ span.unverified:after {
 
 }
 
+
+/* Section spacing (padSection in display.js). A set top/bottom value replaces the
+   section's built-in leading/trailing margin (mb-6 / mb-8 on the section or its last
+   block, a title's top margin, a paragraph's own margin) instead of stacking on it.
+   Three levels deep covers wrapper > section > block > paragraph/button. */
+.sec-pad-b > :last-child,
+.sec-pad-b > :last-child > :last-child,
+.sec-pad-b > :last-child > :last-child > :last-child { margin-bottom: 0; }
+.sec-pad-t > :first-child,
+.sec-pad-t > :first-child > :first-child,
+.sec-pad-t > :first-child > :first-child > :first-child { margin-top: 0; }
+
+/* Per-section colours and fonts (wrapSection in display.js). Section builders write
+   inline colours/fonts (global heading + body), so these use !important and are only
+   switched on by a class when the section actually sets the value. */
+.sec-c-head h3 { color: var(--sec-head) !important; }
+.sec-c-text section { color: var(--sec-text) !important; }
+.sec-f-head h3 { font-family: var(--sec-head-font) !important; }
+.sec-f-body, .sec-f-body section, .sec-f-body .rt-content { font-family: var(--sec-body-font) !important; }
