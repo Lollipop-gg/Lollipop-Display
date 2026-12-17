@@ -1317,19 +1317,19 @@
   }
 
   function resolveManifestSkin(value) {
-    const skin = String(value || "").trim().toLowerCase();
-    if (SUPPORTED_SKINS.has(skin)) return skin;
+    // A missing or unknown skin plays as the demo tape's, PopAmp.
+    return canonicalSkin(value) || normalizeSkin(DEFAULT_MANIFEST?.skin, "cassette");
+  }
 
-    // Production profile configs may contain the profile/page skin here
-    // (for example "minimal"). That is not a mixtape display skin, so do not
-    // let it downgrade popamp/cassette into the generic default renderer.
-    return normalizeSkin(DEFAULT_MANIFEST?.skin, "cassette");
+  function canonicalSkin(value) {
+    const name = String(value || "").trim().toLowerCase();
+    // Studio, iOS and orders save the plain player as "minimal".
+    const skin = name === "minimal" ? "default" : name;
+    return SUPPORTED_SKINS.has(skin) ? skin : "";
   }
 
   function normalizeSkin(value, fallback = "cassette") {
-    const skin = String(value || "").trim().toLowerCase();
-    if (SUPPORTED_SKINS.has(skin)) return skin;
-    return SUPPORTED_SKINS.has(fallback) ? fallback : "cassette";
+    return canonicalSkin(value) || (SUPPORTED_SKINS.has(fallback) ? fallback : "cassette");
   }
 
   function applySkin() {

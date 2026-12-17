@@ -2,7 +2,7 @@
 
 The `mixtape/` directory is the public display surface for Lollipop mixtapes. It renders three skins with shared YouTube playback logic:
 
-- `default`
+- `minimal` (the plain player; `default` also works)
 - `cassette`
 - `popamp`
 
