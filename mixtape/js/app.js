@@ -2,6 +2,10 @@
   const DEFAULT_MANIFEST = window.MIXTAPE_DEMO || {};
   const ENDPOINT = window.MIXTAPE_ENDPOINT || "";
   const MIXTAPE_ROUTE_PREFIX = "/mixtape/";
+  // Order-backed chips (API helpers/order_mixtape.py): /mixtape/mixtape?mixtape_uuid=<uuid>. "mixtape"
+  // is a reserved slug no profile can take; the API answers with the same page-config shape.
+  const ORDER_MIXTAPE_SLUG = "mixtape";
+  const ORDER_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
   const ASSET_BASE = ensureTrailingSlash(window.MIXTAPE_ASSET_BASE || "/mixtape/");
   const APP_STORE_URL = window.LOLLIPOP_APP_STORE_URL || "https://apps.apple.com/us/app/lollipop-tap/id6781783073";
   const PLAY_STORE_URL = window.LOLLIPOP_ANDROID_STORE_URL || "https://play.google.com/store/apps/details?id=gg.lollipop.android";
@@ -129,6 +133,7 @@
         trackMixtapeViewOnce();
         if (shareEntryDetected()) trackMixtapeShareOpenOnce();
         initMixtapeClaimBar();
+        if (state.orderOwnerPrompt) showOrderOwnerPrompt(state.orderOwnerPrompt);
       }
     } finally {
       els.app.removeAttribute("data-booting");
@@ -142,7 +147,7 @@
     try {
       // no-store: playlists can be edited at any time, so every load must hit
       // the live config — never serve a cached /configs/<slug>.json.
-      const response = await fetch(source.url, { credentials: "same-origin", cache: "no-store" });
+      const response = await fetch(source.url, { credentials: source.orderBacked ? "omit" : "same-origin", cache: "no-store" });
 
       if (!response.ok) {
         if (source.kind === "config") {
@@ -170,6 +175,8 @@
           return { ok: false, source: source.mode === "claimed" ? "missing-mixtape-claim" : "missing-mixtape-section" };
         }
         state.manifest = normalizeManifest(manifest);
+        // A yes/no from the API, nothing about the order itself.
+        if (source.orderBacked && payload.owner_prompt === true) state.orderOwnerPrompt = source.mixtapeUuid;
         return { ok: true, source: source.mode === "claimed" ? "claimed-config" : "config" };
       }
 
@@ -200,6 +207,18 @@
     const params = new URLSearchParams(window.location.search);
     const mixtapeUuid = params.get("mixtape_uuid") || params.get("mid") || "";
 
+    if (route.mode === "live" && route.slug === ORDER_MIXTAPE_SLUG && ORDER_UUID_RE.test(mixtapeUuid.toLowerCase())) {
+      return {
+        kind: "config",
+        mode: "live",
+        slug: route.slug,
+        claimId: "",
+        mixtapeUuid: mixtapeUuid.toLowerCase(),
+        orderBacked: true,
+        url: `${apiBaseUrl()}/lollipop/mixtape/order/${mixtapeUuid.toLowerCase()}`
+      };
+    }
+
     return {
       kind: "config",
       mode: route.mode,
@@ -208,6 +227,16 @@
       mixtapeUuid,
       url: new URL(`/configs/${route.slug}.json`, window.location.origin).toString()
     };
+  }
+
+  // The API host, as for analytics: lollipop.gg does not pass /lollipop/* to the API.
+  function apiBaseUrl() {
+    const override = window.LOLLIPOP_API_URL || window.lollipop?.apiurl;
+    if (override) return String(override).replace(/\/$/, "");
+    const hostname = String(window.location.hostname || "").toLowerCase();
+    const isLocal = hostname === "localhost" || hostname === "127.0.0.1"
+      || hostname.startsWith("local.") || hostname.includes("local.lollipop.gg");
+    return isLocal ? "https://apilocal.lollipop.gg" : "https://api.lollipop.gg";
   }
 
   function parseMixtapeRoute(pathname) {
@@ -768,6 +797,49 @@
   let mixtapeClaimBarState = null;
   let mixtapeClaimBarDismissed = false;
   let mixtapeClaimBarReappearTimer = null;
+
+  // "Is this your order?": a small note over an order-backed mixtape nobody has taken charge of yet.
+  // Never blocks playback, carries nothing about the order, and is offered once per device per
+  // mixtape (staff testing chips on one phone see it once, each fan on their own phone once).
+  // Taking charge happens only through the buyer's own order email, never here.
+  function showOrderOwnerPrompt(uuid) {
+    const key = "lollipop.orderMixtapePrompt." + uuid;
+    try {
+      if (window.localStorage.getItem(key)) return;
+      window.localStorage.setItem(key, "1");
+    } catch (_) {
+      return;   // no storage: never risk showing it on every tap
+    }
+    const box = document.createElement("aside");
+    box.className = "order-owner-prompt";
+    box.setAttribute("role", "note");
+    box.style.cssText = "position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:60;max-width:min(92vw,420px);" +
+      "background:rgba(20,20,24,.92);color:#fff;border-radius:14px;padding:12px 40px 12px 14px;font:14px/1.4 system-ui,sans-serif;" +
+      "box-shadow:0 6px 24px rgba(0,0,0,.35)";
+    const text = document.createElement("p");
+    text.style.margin = "0";
+    text.textContent = "Is this your order? ";
+    const more = document.createElement("button");
+    more.type = "button";
+    more.textContent = "Manage your mixtape";
+    more.style.cssText = "background:none;border:0;padding:0;color:#7fd8ff;font:inherit;text-decoration:underline;cursor:pointer";
+    text.appendChild(more);
+    const how = document.createElement("p");
+    how.hidden = true;
+    how.style.margin = "8px 0 0";
+    how.textContent = "On a computer, open the \u201cPublish my mixtape\u201d link in your order confirmation email. " +
+      "You\u2019ll sign in or create your Lollipop account there, then you can change the songs any time. " +
+      "This mixtape keeps playing as it is until then.";
+    more.addEventListener("click", () => { how.hidden = !how.hidden; });
+    const close = document.createElement("button");
+    close.type = "button";
+    close.setAttribute("aria-label", "Dismiss");
+    close.textContent = "\u00d7";
+    close.style.cssText = "position:absolute;right:8px;top:6px;background:none;border:0;color:#fff;font-size:22px;line-height:1;cursor:pointer";
+    close.addEventListener("click", () => box.remove());
+    box.append(text, how, close);
+    document.body.appendChild(box);
+  }
 
   function initMixtapeClaimBar() {
     let payload = readStashedMixtapeClaimBarPayload();
